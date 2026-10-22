@@ -1,0 +1,97 @@
+package tests;
+
+use ecosystem::http;
+use std::testing;
+
+#[test]
+fn byte_ranges_and_content_range() -> () {
+    let limits = http::RangeLimits::standard();
+    for (header, start, end) in[
+        ("ByTeS=0-1", 0.to_u64(), 1.to_u64()),
+        ("bytes=2-", 2.to_u64(), 9.to_u64()),
+        ("bytes=-3", 7.to_u64(), 9.to_u64()),
+        ("bytes=1-99", 1.to_u64(), 9.to_u64()),
+        ("bytes=-99", 0.to_u64(), 9.to_u64()),
+    ] {
+        match testing::expect_ok(http::parse_byte_ranges(Some(header), 10, limits), "range") {
+            http::RangeSelection::Satisfiable(ranges) => {
+                testing::assert_eq(ranges.len(), 1);
+                testing::assert_eq(ranges[0], http::ByteRange { start, end });
+            },
+            _ => testing::fail("satisfiable"),
+        }
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=99-, 2-3, -0"), 10, limits),
+        "mixed",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(ranges.len(), 1),
+        _ => testing::fail("mixed"),
+    }
+    for header in["bytes=-0", "bytes=10-", "bytes=99-100"] {
+        match testing::expect_ok(http::parse_byte_ranges(Some(header), 10, limits), "unsatisfiable") {
+            http::RangeSelection::Unsatisfiable => (),
+            _ => testing::fail("unsatisfiable"),
+        }
+    }
+    match testing::expect_ok(http::parse_byte_ranges(Some("bytes=0-"), 0, limits), "zero") {
+        http::RangeSelection::Unsatisfiable => (),
+        _ => testing::fail("zero"),
+    }
+    match testing::expect_ok(http::parse_byte_ranges(None, 10, limits), "missing") {
+        http::RangeSelection::Missing => (),
+        _ => testing::fail("missing"),
+    }
+    match testing::expect_ok(http::parse_byte_ranges(Some("pages=1-3"), 10, limits), "unit") {
+        http::RangeSelection::UnknownUnit => (),
+        _ => testing::fail("unit"),
+    }
+    testing::assert_eq(
+        testing::expect_ok(
+            http::format_content_range(Some(http::ByteRange { start: 2, end: 3 }), 10),
+            "format",
+        ),
+        "bytes 2-3/10",
+    );
+    testing::assert_eq(
+        testing::expect_ok(http::format_content_range(None, 0), "format zero"),
+        "bytes */0",
+    );
+}
+
+#[test]
+fn range_rejects_invalid_and_bounded_inputs() -> () {
+    let limits = http::RangeLimits::standard();
+    for header in[
+        "",
+        "bytes=",
+        "bytes=-",
+        "bytes=3-2",
+        "bytes=+1-2",
+        "bytes=1 -2",
+        "bytes=0-1,",
+        "bytes=0-1,,2-3",
+        "bytes=18446744073709551616-",
+        "bytes=1-2\r\nX: y",
+        "bytes=1-2=3",
+    ] {
+        testing::assert(http::parse_byte_ranges(Some(header), 10, limits).is_err());
+    }
+    testing::assert(
+        http::parse_byte_ranges(
+            Some("bytes=0-1,2-3"),
+            10,
+            http::RangeLimits { max_header_bytes: 100, max_ranges: 1 },
+        ).is_err(),
+    );
+    testing::assert(
+        http::parse_byte_ranges(
+            Some("bytes=0-1"),
+            10,
+            http::RangeLimits { max_header_bytes: 8, max_ranges: 1 },
+        ).is_err(),
+    );
+    testing::assert(
+        http::format_content_range(Some(http::ByteRange { start: 0, end: 10 }), 10).is_err(),
+    );
+}

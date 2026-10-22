@@ -91,3 +91,20 @@ goml test
 ```
 
 `goml test` builds the example and runs its tests. `(cd ../workflows && just ecosystem-test http)` runs the library-specific smoke and compatibility checks.
+
+`parse_byte_ranges(Option[string], size: u64, RangeLimits)` parses a single
+Range field without opening a resource. `RangeSelection` separates missing,
+unknown units, unsatisfiable ranges and satisfiable inclusive `ByteRange`
+values. Closed, open-ended and suffix forms preserve order and duplicates;
+unsatisfiable members are discarded if another member overlaps. Empty resources
+and suffix zero never produce a range. `format_content_range` validates and
+formats a selected interval, or `None` as `bytes */size`.
+
+Defaults cap headers at 8192 bytes and range members at 16 (including discarded
+members); integers are checked against u64 overflow. Compared with Go 1.26
+ServeContent, this parser intentionally rejects empty comma members, plus signs
+and whitespace inside numeric bounds, and treats suffix zero as unsatisfiable.
+Unknown token units are returned to the caller for its ignore policy. No merging,
+multipart encoding, conditional requests or HTTP response policy is implied.
+Range units are ASCII case-insensitive per RFC 9110 §14.1 (so `ByTeS` is accepted),
+unlike the case-sensitive prefix check in the Go 1.26 comparison implementation.

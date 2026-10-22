@@ -1,0 +1,144 @@
+package http;
+
+#[derive(Debug, PartialEq)]
+pub struct ByteRange {
+    pub start: u64,
+    pub end: u64,
+}
+
+pub enum RangeSelection {
+    Missing,
+    UnknownUnit,
+    Unsatisfiable,
+    Satisfiable(Vec[ByteRange]),
+}
+
+pub struct RangeLimits {
+    pub max_header_bytes: isize,
+    pub max_ranges: isize,
+}
+
+impl RangeLimits {
+    pub fn standard() -> RangeLimits {
+        RangeLimits { max_header_bytes: 8192, max_ranges: 16 }
+    }
+}
+
+fn range_number(text: string) -> Result[u64, Error] {
+    if text == "" {
+        return Result::Err(Error::invalid("empty range number"))
+    }
+    let mut number: u64 = 0;
+    for octet in text.to_bytes() {
+        if octet < b'0' || octet > b'9' {
+            return Result::Err(Error::invalid("invalid range number"))
+        }
+        let digit = (octet - b'0').to_u64();
+        if number > (18446744073709551615 - digit) / 10 {
+            return Result::Err(Error::invalid("range number overflow"))
+        }
+        number = number * 10 + digit;
+    }
+    Result::Ok(number)
+}
+
+pub fn parse_byte_ranges(header: Option[string], size: u64, limits: RangeLimits) -> Result[
+    RangeSelection,
+    Error,
+] {
+    if limits.max_header_bytes < 0 || limits.max_ranges < 1 {
+        return Result::Err(Error::invalid("invalid range limits"))
+    }
+    let value = match header {
+        Some(value) => value,
+        None => return Result::Ok(RangeSelection::Missing),
+    };
+    if value.byte_len() > limits.max_header_bytes {
+        return Result::Err(Error { kind: ErrorKind::Limit, message: "Range header too long" })
+    }
+    if !valid_value(value) {
+        return Result::Err(Error::invalid("invalid Range header"))
+    }
+    let parts = value.split("=");
+    if parts.len() != 2 || !token(parts[0]) {
+        return Result::Err(Error::invalid("invalid range unit"))
+    }
+    if !parts[0].eq_ignore_ascii_case("bytes") {
+        return Result::Ok(RangeSelection::UnknownUnit)
+    }
+    let ranges: Vec[ByteRange] = Vec::new();
+    let mut count = 0;
+    for part in parts[1].split(",") {
+        count += 1;
+        if count > limits.max_ranges {
+            return Result::Err(Error { kind: ErrorKind::Limit, message: "too many ranges" })
+        }
+        let bounds = trim_ows(part).split("-");
+        if bounds.len() != 2 {
+            return Result::Err(Error::invalid("invalid byte range"))
+        }
+        if bounds[0] == "" {
+            let suffix = range_number(bounds[1])?;
+            if suffix > 0 && size > 0 {
+                ranges.push(
+                    ByteRange {
+                        start: if suffix >= size {
+                            0
+                        } else {
+                            size - suffix
+                        },
+                        end: size - 1,
+                    },
+                );
+            }
+        } else {
+            let start = range_number(bounds[0])?;
+            let end = if bounds[1] == "" {
+                if size == 0 {
+                    0
+                } else {
+                    size - 1
+                }
+            } else {
+                range_number(bounds[1])?
+            };
+            if bounds[1] != "" && end < start {
+                return Result::Err(Error::invalid("reversed byte range"))
+            }
+            if start < size {
+                ranges.push(
+                    ByteRange {
+                        start,
+                        end: if end >= size {
+                            size - 1
+                        } else {
+                            end
+                        },
+                    },
+                );
+            }
+        }
+    }
+    Result::Ok(
+        if ranges.is_empty() {
+            RangeSelection::Unsatisfiable
+        } else {
+            RangeSelection::Satisfiable(ranges)
+        },
+    )
+}
+
+pub fn format_content_range(range: Option[ByteRange], size: u64) -> Result[string, Error] {
+    match range {
+        None => Result::Ok("bytes */" + size.to_string()),
+        Some(range) => {
+            if range.start > range.end || range.end >= size {
+                return Result::Err(Error::invalid("invalid Content-Range bounds"))
+            }
+            Result::Ok(
+                "bytes " + range.start.to_string() + "-" + range.end.to_string() + "/"
+                    + size.to_string(),
+            )
+        },
+    }
+}

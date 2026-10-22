@@ -1,0 +1,72 @@
+package tests;
+
+use ecosystem::http;
+use std::testing;
+
+#[test]
+fn go_serve_content_ranges() -> () {
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=0-1"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(
+            testing::expect_ok(http::format_content_range(Some(ranges[0]), 10), "format"),
+            "bytes 0-1/10",
+        ),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=2-"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(
+            testing::expect_ok(http::format_content_range(Some(ranges[0]), 10), "format"),
+            "bytes 2-9/10",
+        ),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=-3"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(
+            testing::expect_ok(http::format_content_range(Some(ranges[0]), 10), "format"),
+            "bytes 7-9/10",
+        ),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=-99"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(
+            testing::expect_ok(http::format_content_range(Some(ranges[0]), 10), "format"),
+            "bytes 0-9/10",
+        ),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=3-99"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Satisfiable(ranges) => testing::assert_eq(
+            testing::expect_ok(http::format_content_range(Some(ranges[0]), 10), "format"),
+            "bytes 3-9/10",
+        ),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=10-"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Unsatisfiable => (),
+        _ => testing::fail("Go differential mismatch"),
+    }
+    match testing::expect_ok(
+        http::parse_byte_ranges(Some("bytes=99-100"), 10, http::RangeLimits::standard()),
+        "Go ServeContent",
+    ) {
+        http::RangeSelection::Unsatisfiable => (),
+        _ => testing::fail("Go differential mismatch"),
+    }
+}
