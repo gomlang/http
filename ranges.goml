@@ -69,11 +69,15 @@ pub fn parse_byte_ranges(header: Option[string], size: u64, limits: RangeLimits)
     let ranges: Vec[ByteRange] = Vec::new();
     let mut count = 0;
     for part in parts[1].split(",") {
+        let part = trim_ows(part);
+        if part == "" {
+            continue
+        }
         count += 1;
         if count > limits.max_ranges {
             return Result::Err(Error { kind: ErrorKind::Limit, message: "too many ranges" })
         }
-        let bounds = trim_ows(part).split("-");
+        let bounds = part.split("-");
         if bounds.len() != 2 {
             return Result::Err(Error::invalid("invalid byte range"))
         }
@@ -118,6 +122,9 @@ pub fn parse_byte_ranges(header: Option[string], size: u64, limits: RangeLimits)
                 );
             }
         }
+    }
+    if count == 0 {
+        return Result::Err(Error::invalid("empty byte range list"))
     }
     Result::Ok(
         if ranges.is_empty() {

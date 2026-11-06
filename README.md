@@ -100,10 +100,12 @@ unsatisfiable members are discarded if another member overlaps. Empty resources
 and suffix zero never produce a range. `format_content_range` validates and
 formats a selected interval, or `None` as `bytes */size`.
 
-Defaults cap headers at 8192 bytes and range members at 16 (including discarded
-members); integers are checked against u64 overflow. Compared with Go 1.26
-ServeContent, this parser intentionally rejects empty comma members, plus signs
-and whitespace inside numeric bounds, and treats suffix zero as unsatisfiable.
+Defaults cap headers at 8192 bytes and nonempty range members at 16 (including
+discarded unsatisfiable members); integers are checked against u64 overflow.
+Empty comma members are ignored under RFC 9110 §5.6.1.2, within the header byte
+budget; a list with no nonempty members is invalid. Compared with Go 1.26
+ServeContent, this parser intentionally rejects plus signs and whitespace inside
+numeric bounds, and treats suffix zero as unsatisfiable.
 Unknown token units are returned to the caller for its ignore policy. No merging,
 multipart encoding, conditional requests or HTTP response policy is implied.
 Range units are ASCII case-insensitive per RFC 9110 §14.1 (so `ByTeS` is accepted),

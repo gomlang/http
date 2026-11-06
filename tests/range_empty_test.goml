@@ -1,0 +1,65 @@
+package tests;
+
+use ecosystem::http;
+use std::testing;
+
+#[test]
+fn range_lists_ignore_empty_members_without_consuming_range_budget() -> () {
+    for header in["bytes=0-1,", "bytes=,0-1", "bytes= ,\t,0-1, ,"] {
+        let selection = testing::expect_ok(
+            http::parse_byte_ranges(
+                Some(header),
+                10,
+                http::RangeLimits { max_header_bytes: 100, max_ranges: 1 },
+            ),
+            "nonempty range surrounded by empty list members",
+        );
+        match selection {
+            http::RangeSelection::Satisfiable(ranges) => {
+                testing::assert_eq(ranges.len(), 1);
+                testing::assert_eq(ranges[0], http::ByteRange { start: 0, end: 1 });
+            },
+            _ => testing::fail("expected satisfiable range"),
+        }
+    }
+}
+
+#[test]
+fn empty_range_members_preserve_limits_and_unsatisfiable_semantics() -> () {
+    let limits = http::RangeLimits { max_header_bytes: 100, max_ranges: 1 };
+    for header in["bytes=", "bytes=,", "bytes=, \t,"] {
+        testing::assert_eq(
+            testing::expect_err(http::parse_byte_ranges(Some(header), 10, limits), "empty list").kind,
+            http::ErrorKind::Invalid,
+        );
+    }
+    for header in["bytes=,0-1,,2-3,", "bytes=,99-,,0-1,"] {
+        testing::assert_eq(
+            testing::expect_err(
+                http::parse_byte_ranges(Some(header), 10, limits),
+                "nonempty member budget",
+            ).kind,
+            http::ErrorKind::Limit,
+        );
+    }
+    testing::assert_eq(
+        testing::expect_err(
+            http::parse_byte_ranges(
+                Some("bytes=,,,0-1"),
+                10,
+                http::RangeLimits { max_header_bytes: 10, max_ranges: 1 },
+            ),
+            "empty members still consume bytes",
+        ).kind,
+        http::ErrorKind::Limit,
+    );
+    for header in["bytes=,99-,,", "bytes=,-0,"] {
+        match testing::expect_ok(
+            http::parse_byte_ranges(Some(header), 10, limits),
+            "unsatisfiable nonempty member",
+        ) {
+            http::RangeSelection::Unsatisfiable => (),
+            _ => testing::fail("expected unsatisfiable"),
+        }
+    }
+}
